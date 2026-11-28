@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.MediaRecorder
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Telephony
@@ -112,6 +115,33 @@ fun FavourSmsApp() {
     var status by remember { mutableStateOf("") }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     var selectedAudio by remember { mutableStateOf<Uri?>(null) }
+    var recordedAudio by remember { mutableStateOf<Uri?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+
+    fun beginRecording() {
+        try {
+            val file = File(context.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
+            val media = MediaRecorder()
+            media.setAudioSource(MediaRecorder.AudioSource.MIC)
+            media.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            media.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            media.setOutputFile(file.absolutePath)
+            media.prepare()
+            media.start()
+            recorder = media
+            recordingFile = file
+            recordedAudio = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            recording = true
+            status = "Recording voice note…"
+        } catch (_: Exception) {
+            recorder?.release()
+            recorder = null
+            recording = false
+            status = "Could not start recording. Check microphone permission."
+        }
+    }
 
     val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) threads = loadThreads(context)
@@ -132,6 +162,9 @@ fun FavourSmsApp() {
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selectedImage = it }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { selectedAudio = it }
+    val recordPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) beginRecording() else status = "Microphone permission is needed to record a voice note."
+    }
 
     Surface(Modifier.fillMaxSize(), color = Navy) {
         if (!loggedIn) {
@@ -176,7 +209,18 @@ fun FavourSmsApp() {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { imagePicker.launch("image/*") }) { Text("📷 Picture") }
-                    OutlinedButton(onClick = { audioPicker.launch("audio/*") }) { Text("🎤 Audio") }
+                    OutlinedButton(onClick = {
+                        if (recording) {
+                            try { recorder?.stop(); status = "Voice note recorded." }
+                            catch (_: Exception) { status = "Recording was too short. Try again." }
+                            recorder?.release()
+                            recorder = null
+                            recording = false
+                        } else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            beginRecording()
+                        } else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    }) { Text(if (recording) "■ Stop recording" else "🎙 Record") }
+                    OutlinedButton(onClick = { audioPicker.launch("audio/*") }) { Text("Attach audio") }
                     OutlinedButton(onClick = { body += " 😊" }) { Text("😊 Emoji") }
                 }
                 if (selectedImage != null) Text("Picture attached", color = Muted)
@@ -186,8 +230,8 @@ fun FavourSmsApp() {
                 Button(onClick = {
                     if (recipient.isBlank() || (body.isBlank() && selectedImage == null && selectedAudio == null)) {
                         status = "Choose a recipient and enter a message or attachment."
-                    } else if (selectedImage != null || selectedAudio != null) {
-                        val uri = selectedImage ?: selectedAudio
+                    } else if (selectedImage != null || selectedAudio != null || recordedAudio != null) {
+                        val uri = selectedImage ?: selectedAudio ?: recordedAudio
                         val mime = if (selectedImage != null) "image/*" else "audio/*"
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = mime; putExtra(Intent.EXTRA_STREAM, uri); putExtra("address", recipient)
