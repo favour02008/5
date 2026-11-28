@@ -242,10 +242,12 @@ fun FavourSmsApp() {
                         status = "Choose a messaging app to send your attachment."
                     } else {
                         try {
-                            @Suppress("DEPRECATION")
-                            SmsManager.getDefault().sendTextMessage(recipient.trim(), null,
-                                (if (subject.isBlank()) "" else subject.trim() + "\n") + body, null, null)
-                            status = "SMS submitted to your SIM."
+                            val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(recipient.trim()))).apply {
+                                putExtra("subject", subject.trim())
+                                putExtra("sms_body", body)
+                            }
+                            context.startActivity(smsIntent)
+                            status = "Opened your SMS app. Review and tap Send there."
                             recipient = ""; subject = ""; body = ""
                         } catch (_: Exception) { status = "Could not send. Check SIM, signal and SMS balance." }
                     }
