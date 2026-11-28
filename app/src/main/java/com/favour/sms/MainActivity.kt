@@ -11,7 +11,6 @@ import java.io.File
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Telephony
-import android.telephony.SmsManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
